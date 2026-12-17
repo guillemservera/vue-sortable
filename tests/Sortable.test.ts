@@ -5,6 +5,8 @@ import type { DefineComponent } from 'vue'
 import Sortable from '../src/components/Sortable.vue'
 import { getGroupedSortableEntries } from '../src/composables/useSortableList'
 import type { SortableDefaultSlotProps, SortableProps } from '../src/types'
+import type { ListGeometry } from './helpers'
+import { dragTo, installLayout, itemOf, items, layoutList, mountList, orderOf, press, release } from './helpers'
 
 type Item = {
   id: string
@@ -335,7 +337,11 @@ function mountSortable(
   return wrapper
 }
 
+// Three rows of 40px, 10px apart: a row starts every 50px.
+const column: ListGeometry = { direction: 'column', gap: 10, root: { height: 150, left: 0, top: 0, width: 200 }, size: { height: 40, width: 200 } }
+
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.useRealTimers()
   document.documentElement.removeAttribute('style')
   document.body.removeAttribute('style')
@@ -1989,6 +1995,75 @@ describe('Sortable', () => {
 
     await vi.runAllTimersAsync()
     await nextTick()
+  })
+
+  it('takes a press made while the drop animation runs and drags again', async () => {
+    vi.useFakeTimers()
+    installLayout()
+    // Drop motion only: the first drop is still landing when the second press comes.
+    const list = mountList(items('a', 'b', 'c'), { geometry: column, props: { motion: { list: false } } })
+
+    await press(itemOf(list, 'a'), 20, 10)
+    await dragTo(20, 110)
+    await release(20, 110)
+    expect(list.props('modelValue')).toEqual(items('b', 'c', 'a'))
+    expect(list.get('[data-vuesortable-root]').attributes('data-vuesortable-dropping')).toBe('true')
+
+    // c, now second, goes below a, which the drop is still landing in the last slot.
+    await press(itemOf(list, 'c'), 20, 60)
+    await dragTo(20, 110)
+    expect(orderOf(list)).toEqual(['b', 'a', '(c)'])
+
+    await release(20, 110)
+    expect(list.props('modelValue')).toEqual(items('b', 'a', 'c'))
+    expect(list.emitted('reorder')?.[1]?.[0]).toMatchObject({ from: 1, key: 'c', to: 2 })
+
+    await vi.runAllTimersAsync()
+  })
+
+  it('grabs the item a drop is still landing with a press where it lands, in a list dragged by handles', async () => {
+    vi.useFakeTimers()
+    installLayout()
+    const wrapper = mountSortable(items('a', 'b', 'c'), { props: { handle: '[data-test-handle]', motion: { list: false } } })
+    layoutList(wrapper, column)
+
+    await press(getSortableItemElement(wrapper, 'a').querySelector('[data-test-handle]')!, 20, 10)
+    await dragTo(20, 110)
+    await release(20, 110)
+    expect(orderOf(wrapper)).toEqual(['b', 'c', '(a)'])
+
+    // While a lands its placeholder stands in for it, with no handle: the press there must reach it.
+    const landing = wrapper.get('[data-vuesortable-placeholder]').element as HTMLElement
+    expect(landing.style.pointerEvents).not.toBe('none')
+    await press(landing, 20, 110)
+    await dragTo(20, 10)
+    expect(orderOf(wrapper)).toEqual(['(a)', 'b', 'c'])
+
+    await release(20, 10)
+    expect(wrapper.props('modelValue')).toEqual(items('a', 'b', 'c'))
+    expect(wrapper.emitted('reorder')?.[1]?.[0]).toMatchObject({ from: 2, key: 'a', to: 0 })
+
+    await vi.runAllTimersAsync()
+  })
+
+  it('moves the item whose handle gets the key while a drop lands, and shows the move at once', async () => {
+    vi.useFakeTimers()
+    installLayout()
+    const wrapper = mountSortable(items('a', 'b', 'c'), { props: { motion: { list: false } } })
+    layoutList(wrapper, column)
+
+    await press(itemOf(wrapper, 'a'), 20, 10)
+    await dragTo(20, 110)
+    await release(20, 110)
+    expect(orderOf(wrapper)).toEqual(['b', 'c', '(a)'])
+
+    // c is second now: one up puts it first.
+    await wrapper.get('[data-vuesortable-item-key="c"] [data-test-handle]').trigger('keydown', { key: 'ArrowUp' })
+    await nextTick()
+
+    expect(wrapper.props('modelValue')).toEqual(items('c', 'b', 'a'))
+    expect(wrapper.emitted('reorder')?.[1]?.[0]).toMatchObject({ from: 1, key: 'c', to: 0 })
+    expect(orderOf(wrapper)).toEqual(['c', 'b', 'a'])
   })
 
   it('does not run list motion reads when only the overlay position changes', async () => {
