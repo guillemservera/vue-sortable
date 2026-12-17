@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A press on a list whose drop motion is still running starts a drag. It was ignored, so grabbing an item within the drop's duration (120ms and two frames by default) of the previous release did nothing. The press now ends the drop motion at once, as if it had finished, and the drag starts from the list at rest. The item still landing can be grabbed too: until it lands its placeholder takes presses for it, anywhere on it, also in a list dragged by handles.
+- A keyboard move on a handle while a drop motion is running moves that handle's item. It used the item's index from before the drop, and could move another item. It now also ends the drop motion, so the list shows the move at once.
+
 ## 0.3.0
 
 ### Added

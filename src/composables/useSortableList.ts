@@ -338,9 +338,22 @@ export function useSortableList<T = unknown>(options: UseSortableListOptions<T>)
   }
 
   function handlePointerDown(event: PointerEvent, entry: SortableItemEntry<T>, force = false) {
-    if (props.disabled || dropState.value || dragState.value || !canUseDOM()) return
+    if (props.disabled || dragState.value || !canUseDOM()) return
     if (typeof event.button === 'number' && event.button !== 0) return
     if (!force && shouldIgnoreTarget(event.target)) return
+
+    if (dropState.value) {
+      // The model already changed on release: the drop motion only lands the overlay, from a render of the drop's own
+      // entries (a placeholder for the landing item, indexes from before the drop). A press ends it, and is taken once
+      // the list renders its items at rest, measured and indexed by the model.
+      finishDropAnimation()
+      event.preventDefault()
+      void nextTick(() => {
+        const pressed = entries.value.find(candidate => candidate.key === entry.key)
+        if (pressed) handlePointerDown(event, pressed, true)
+      })
+      return
+    }
 
     const root = getRootElement()
     const itemElement = external ? root : getItemElement(entry.key)
@@ -821,14 +834,19 @@ export function useSortableList<T = unknown>(options: UseSortableListOptions<T>)
     if (state?.free && event.pointerId === state.pointerId && event.target === getRootElement()) cleanupDrag(true)
   }
 
-  function handleKeyboardMove(event: KeyboardEvent, entry: SortableItemEntry<T>) {
+  function handleKeyboardMove(event: KeyboardEvent, rendered: SortableItemEntry<T>) {
     if (props.disabled || event.defaultPrevented) return
     if (event.altKey || event.ctrlKey || event.metaKey) return
 
+    // A drop still landing rendered this handle with indexes from before the drop: act on the model's item, as a press
+    // does, and end the drop motion so the list shows this move.
+    const entry = entries.value.find(candidate => candidate.key === rendered.key)
+    if (!entry) return
     const to = getKeyboardTargetIndex(event.key, entry.index)
     if (to === null) return
 
     event.preventDefault()
+    finishDropAnimation()
     reorderFromKeyboard(entry, to)
   }
 
@@ -1680,22 +1698,27 @@ export function useSortableList<T = unknown>(options: UseSortableListOptions<T>)
   }
 
   function getPlaceholderAttrs(entry: SortablePlaceholderEntry): SortablePlaceholderAttrsResult {
+    // While a drop lands its item here, the placeholder stands in for that item, which is not rendered: a press on it
+    // is a press on the item, anywhere on it (it shows no handle).
+    const landing = props.disabled ? undefined : dropState.value?.entries.find(candidate => candidate.key === entry.activeKey)
     return {
       attrs: {
         [DATA_ATTRIBUTES.placeholder]: entry.activeKey,
         [DATA_ATTRIBUTES.motionKey]: entry.key,
         'aria-hidden': 'true',
+        onPointerdown: landing ? (event: PointerEvent) => handlePointerDown(event, landing, true) : undefined,
         role: 'presentation',
       },
-      style: placeholderStyle(entry),
+      style: placeholderStyle(entry, landing !== undefined),
     }
   }
 
-  function placeholderStyle(entry: SortablePlaceholderEntry): CSSProperties {
+  function placeholderStyle(entry: SortablePlaceholderEntry, landing: boolean): CSSProperties {
     return {
       flexShrink: '0',
       height: `${entry.height}px`,
-      pointerEvents: 'none',
+      // Out of the pointer's way, but while it stands in for a landing item: it takes presses as the item does.
+      ...(landing ? INTERACTION_STYLE : { pointerEvents: 'none' }),
       width: `${entry.width}px`,
     }
   }
