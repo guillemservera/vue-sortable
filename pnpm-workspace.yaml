@@ -2,3 +2,11 @@ packages:
   - "."
   - "playground"
   - "examples/*"
+
+# Security fixes for dev-only transitive dependencies whose parents still pin a vulnerable major.
+# Drop each entry once no parent resolves the old major.
+overrides:
+  glob@13: ^14.0.9
+  minimatch@10: ^11.0.15
+  semver@7: ^7.8.6
+  tar@7: ^8.1.9

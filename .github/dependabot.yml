@@ -5,6 +5,12 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      # The server renderer's types must match vue's: bumped apart, `renderToString(app)` stops type-checking.
+      vue:
+        patterns:
+          - vue
+          - "@vue/server-renderer"
   - package-ecosystem: github-actions
     directory: /
     schedule:
